@@ -18,6 +18,11 @@ func Inspect() {
 	targetDir := viper.GetString("inspect.target")
 	packages := strings.Split(viper.GetString("inspect.packages"), ",")
 
+	countOfFiles, err := target.GatherSourceFiles(targetDir, packages)
+	if err != nil {
+		log.Fatalln(err)
+	}
+
 	jsonStreamer, err := getJsonStreamer()
 	if err != nil {
 		log.Fatalln(err)
@@ -27,10 +32,6 @@ func Inspect() {
 		defer jsonStreamer.Close()
 	}
 
-	countOfFiles, err := target.GatherSourceFiles(targetDir, packages)
-	if err != nil {
-		log.Fatalln(err)
-	}
 	log.Println("Total java files:", countOfFiles)
 
 	if jsonStreamer != nil {
