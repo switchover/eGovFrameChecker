@@ -39,7 +39,10 @@ import "fmt"
 // v0.7 :
 //   - Spring Data JPA의 Repository 클래스에 대한 점검 수정 (@Repository 확인 제외)
 //   - MapStruct의 @Mapper 사용 인터페이스에 대한 제외 처리
-const CheckerVersion = "v0.7"
+//
+// v0.8 :
+//   - inspect 명령에서 Java 소스의 package 선언을 기준으로 지정한 패키지와 하위 패키지만 점검
+const CheckerVersion = "v0.8"
 
 // build flags
 var (
