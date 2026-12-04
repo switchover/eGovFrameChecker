@@ -1,6 +1,11 @@
 package target
 
 import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,24 +31,42 @@ func GetSourceFile(fqcn string) string {
 }
 
 func GatherSourceFiles(target string, packages []string) (totalFiles int, err error) {
+	var roots []string
+	for _, pkg := range packages {
+		if name := strings.TrimSpace(pkg); name != "" {
+			roots = append(roots, name)
+		}
+	}
+	if len(roots) == 0 {
+		return 0, errors.New("--packages requires at least one package name")
+	}
+
+	clear(sourceFiles)
+	controllerFiles, serviceFiles, repositoryFiles = nil, nil, nil
 	err = filepath.Walk(target, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
-		if !info.IsDir() && strings.HasSuffix(info.Name(), ".java") {
-			for _, pkg := range packages {
-				toPackage := convertFilePathToPackageStyle(path)
-				index := strings.Index(toPackage, strings.TrimSpace(pkg))
-				if index >= 0 {
-					checkController(path)
-					checkService(path)
-					checkRepository(path)
-
-					fqcn := fullQualifiedClassName(toPackage[index:])
-					sourceFiles[fqcn] = path
-					totalFiles++
-					break // 패키지 중 처음 매칭되는 것만 처리
-				}
+		if info.IsDir() || !strings.HasSuffix(info.Name(), ".java") {
+			return nil
+		}
+		pkg, err := readJavaPackage(path, info)
+		if err != nil {
+			if viper.GetBool("inspect.skip") {
+				log.Print(err)
+				return nil
+			}
+			return err
+		}
+		for _, root := range roots {
+			if pkg == root || strings.HasPrefix(pkg, root+".") {
+				checkController(path)
+				checkService(path)
+				checkRepository(path)
+				className := strings.TrimSuffix(info.Name(), ".java")
+				sourceFiles[fullQualifiedClassName(pkg+"."+className)] = path
+				totalFiles++
+				break
 			}
 		}
 		return nil
@@ -90,15 +113,28 @@ func GetRepositoryFiles() []string {
 	return repositoryFiles
 }
 
-func convertFilePathToPackageStyle(filePath string) string {
-	// Remove target directory
-	target := viper.GetString("inspect.target") + string(filepath.Separator)
-	if strings.HasPrefix(filePath, target) {
-		filePath = filePath[len(target):]
+// readJavaPackage reads only the source header needed to identify its package.
+func readJavaPackage(path string, info os.FileInfo) (string, error) {
+	if info.Mode()&os.ModeSymlink != 0 {
+		var err error
+		info, err = os.Stat(path)
+		if err != nil {
+			return "", err
+		}
 	}
-	// Remove file extension
-	filePath = strings.TrimSuffix(filePath, filepath.Ext(filePath))
-	// Replace file separators with dots
-	packagePath := strings.ReplaceAll(filePath, string(filepath.Separator), ".")
-	return packagePath
+	if !info.Mode().IsRegular() {
+		return "", nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+
+	header := javaHeader{source: bufio.NewReader(file)}
+	pkg := header.packageName()
+	if header.err != nil && header.err != io.EOF {
+		return "", fmt.Errorf("read %s: %w", path, header.err)
+	}
+	return pkg, nil
 }
