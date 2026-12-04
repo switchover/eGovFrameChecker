@@ -1,13 +1,14 @@
 package target
 
 import (
+	"bufio"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
-	"text/scanner"
-	"unicode"
 
 	"github.com/gobwas/glob"
 	"github.com/spf13/viper"
@@ -130,55 +131,10 @@ func readJavaPackage(path string, info os.FileInfo) (string, error) {
 	}
 	defer file.Close()
 
-	var header scanner.Scanner
-	header.Init(file)
-	header.Mode = scanner.ScanIdents | scanner.ScanStrings | scanner.ScanChars | scanner.ScanComments | scanner.SkipComments
-	header.Whitespace |= 1 << '\f'
-	header.IsIdentRune = func(r rune, pos int) bool {
-		return r == '_' || unicode.IsLetter(r) || unicode.Is(unicode.Sc, r) || unicode.Is(unicode.Pc, r) ||
-			(pos > 0 && (unicode.IsDigit(r) || unicode.IsMark(r)))
+	header := javaHeader{source: bufio.NewReader(file)}
+	pkg := header.packageName()
+	if header.err != nil && header.err != io.EOF {
+		return "", fmt.Errorf("read %s: %w", path, header.err)
 	}
-	// Java annotations can precede the declaration in package-info.java.
-	token := header.Scan()
-	for token == '@' {
-		for {
-			if header.Scan() != scanner.Ident {
-				return "", nil
-			}
-			token = header.Scan()
-			if token != '.' {
-				break
-			}
-		}
-		if token == '(' {
-			for depth := 1; depth > 0; {
-				switch header.Scan() {
-				case '(':
-					depth++
-				case ')':
-					depth--
-				case scanner.EOF:
-					return "", nil
-				}
-			}
-			token = header.Scan()
-		}
-	}
-	if token != scanner.Ident || header.TokenText() != "package" {
-		return "", nil
-	}
-
-	var parts []string
-	for header.Scan() == scanner.Ident {
-		parts = append(parts, header.TokenText())
-		switch header.Scan() {
-		case ';':
-			return strings.Join(parts, "."), nil
-		case '.':
-			continue
-		default:
-			return "", nil
-		}
-	}
-	return "", nil
+	return pkg, nil
 }

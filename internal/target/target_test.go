@@ -53,3 +53,31 @@ func TestGatherSourceFilesRejectsEmptyPackages(t *testing.T) {
 		t.Fatal("expected an error for an empty package selection")
 	}
 }
+
+func TestGatherSourceFilesReadsJavaHeaderSyntax(t *testing.T) {
+	tests := []struct {
+		name, filename, source, pkg string
+	}{
+		{"CR comment", "Probe.java", "// header\rpackage com.example; class Probe {}", "com.example"},
+		{"CRLF comment", "Probe.java", "// header\r\npackage com.example; class Probe {}", "com.example"},
+		{"Unicode identifier", "Probe.java", `package com.\uu0065xample; class Probe {}`, "com.example"},
+		{"Unicode comment and line end", "Probe.java", `\u002f\u002f package wrong;\u000dpackage com.example; class Probe {}`, "com.example"},
+		{"Ineligible escape inside string", "package-info.java", `@Note("\\u0022 )") package com.example;`, "com.example"},
+		{"Escape after translated backslash", "package-info.java", `@Note("\u005c\u0022 )") package com.example;`, "com.example"},
+		{"Supplementary identifier", "Probe.java", `package com.\ud801\udc00; class Probe {}`, "com.𐐀"},
+		{"Text block in annotation", "package-info.java", "@Note(\"\"\"\n  )\n  package wrong;\n  \\\"\"\"\n  \"\"\")\npackage com.example;", "com.example"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, tt.filename)
+			if err := os.WriteFile(path, []byte(tt.source), 0600); err != nil {
+				t.Fatal(err)
+			}
+			n, err := GatherSourceFiles(dir, []string{tt.pkg})
+			if err != nil || n != 1 {
+				t.Fatalf("got %d Java files, error %v; want 1", n, err)
+			}
+		})
+	}
+}
